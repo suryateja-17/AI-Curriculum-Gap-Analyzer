@@ -1,10 +1,10 @@
 import asyncio
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-import os
 
+from config import settings
 from services.pdf_parser import extract_text_from_file
-from services.jobs_api import fetch_and_normalize_jobs
+from services.jobs_api import fetch_and_normalize_jobs, get_fallback_jobs
 from services.llm_extractor import extract_skills_from_text
 from services.analyzer import analyze_gap
 
@@ -36,7 +36,7 @@ async def upload_syllabus(file: UploadFile = File(...)):
         current_analysis_state["raw_text"] = text
         
         # Also extract skills right away
-        syllabus_skills = extract_skills_from_text(text)
+        syllabus_skills = extract_skills_from_text(text, content_type="syllabus")
         current_analysis_state["syllabus_skills"] = syllabus_skills
         
         return {"filename": file.filename, "extracted_skills": syllabus_skills}
@@ -73,13 +73,42 @@ async def run_analysis(query: str = Form("Software Engineer")):
     # Running extraction sequentially in demo to avoid rate limits, unless it's a fallback
     all_extracted_job_skills = {}
     for job in jobs[:10]: # Limit to 10 for speed and rate limits
-        all_extracted_job_skills[job["url"]] = extract_skills_from_text(job.get("description", ""))
+        all_extracted_job_skills[job["url"]] = extract_skills_from_text(
+            job.get("description", ""),
+            target_role=query,
+            content_type="job"
+        )
         
+    valid_jobs = [job for job in jobs[:10] if all_extracted_job_skills.get(job["url"])]
+    if len(valid_jobs) < 2:
+        fallback_jobs = get_fallback_jobs(query)
+        all_extracted_job_skills = {
+            job["url"]: extract_skills_from_text(
+                job.get("description", ""),
+                target_role=query,
+                content_type="job"
+            )
+            for job in fallback_jobs
+        }
+        valid_jobs = [job for job in fallback_jobs if all_extracted_job_skills.get(job["url"])]
+
     # Analyze Gap
-    results = analyze_gap(syllabus_skills, jobs[:10], all_extracted_job_skills)
-    current_analysis_state["results"] = results
+    results = analyze_gap(syllabus_skills, valid_jobs, all_extracted_job_skills)
+    response_payload = {
+        "targetRole": query,
+        "gap_analysis": results,
+        "jobs_analyzed": len(valid_jobs),
+        "syllabus_skills": syllabus_skills,
+        "api_status": {
+            "groq_configured": bool(settings.GROQ_API_KEY),
+            "adzuna_configured": bool(settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY),
+            "jooble_configured": bool(settings.JOOBLE_API_KEY),
+        },
+        **results,
+    }
+    current_analysis_state["results"] = response_payload
     
-    return results
+    return response_payload
 
 @app.get("/results")
 def get_results():

@@ -10,12 +10,22 @@ import { useAnalysis } from '../../context/AnalysisContext';
 import AnalysisLoader from '../ui/AnalysisLoader';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
-const API_BASE_URL = 'http://localhost:8000';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+
+const formatApiError = (err) => {
+  if (err.response) {
+    return err.response.data?.detail || `Server error: ${err.response.status} ${err.response.statusText}`;
+  }
+  if (err.code === 'ERR_NETWORK' || err.message.includes('Network Error')) {
+    return `Network error: cannot connect to backend at ${API_BASE_URL}. Please start backend server and verify port.`;
+  }
+  return err.message || 'Error occurred during analysis.';
+};
 
 export default function StudentDashboard() {
   const { analysisData, setAnalysisData } = useAnalysis();
   const [file, setFile] = useState(null);
-  const [targetRole, setTargetRole] = useState(analysisData?.targetRole || 'Software Engineer');
+  const [targetRole, setTargetRole] = useState(analysisData?.targetRole || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -60,6 +70,8 @@ export default function StudentDashboard() {
     setError('');
 
     try {
+      const selectedRole = targetRole.trim() || 'Software Engineer';
+
       if (file) {
         const formData = new FormData();
         formData.append('file', file);
@@ -69,17 +81,17 @@ export default function StudentDashboard() {
       }
 
       const analysisForm = new FormData();
-      analysisForm.append('query', targetRole);
+      analysisForm.append('query', selectedRole);
       const result = await axios.post(`${API_BASE_URL}/analyze`, analysisForm);
       
       setAnalysisData({
         ...result.data,
-        targetRole: targetRole,
+        targetRole: selectedRole,
         timestamp: new Date().toISOString()
       });
       
     } catch (err) {
-      setError(err.response?.data?.detail || err.message || 'Error occurred during analysis.');
+      setError(formatApiError(err));
     } finally {
       setLoading(false);
     }
@@ -118,7 +130,7 @@ export default function StudentDashboard() {
                   value={targetRole}
                   onChange={(e) => setTargetRole(e.target.value)}
                   className="w-full bg-gray-900 border border-gray-700 rounded-xl py-3 pl-10 pr-4 text-white focus:ring-1 focus:ring-indigo-500 outline-none h-16 transition-all"
-                  placeholder="e.g. Data Scientist"
+                  placeholder="Software Engineer"
                 />
               </div>
             </div>

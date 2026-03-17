@@ -2,11 +2,21 @@ import React, { useState } from 'react';
 import { Upload, Search, Loader } from 'lucide-react';
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8000';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+
+const formatApiError = (err) => {
+  if (err.response) {
+    return err.response.data?.detail || `Server error: ${err.response.status} ${err.response.statusText}`;
+  }
+  if (err.code === 'ERR_NETWORK' || err.message.includes('Network Error')) {
+    return `Network error: cannot connect to backend at ${API_BASE_URL}. Please start backend server and verify port.`;
+  }
+  return err.message || 'An error occurred during analysis.';
+};
 
 export default function SyllabusUploader({ onAnalyzeSuccess, loading, setLoading }) {
   const [file, setFile] = useState(null);
-  const [targetRole, setTargetRole] = useState('Software Engineer');
+  const [targetRole, setTargetRole] = useState('');
   const [error, setError] = useState('');
 
   const handleFileChange = (e) => {
@@ -24,6 +34,8 @@ export default function SyllabusUploader({ onAnalyzeSuccess, loading, setLoading
     setLoading(true);
 
     try {
+      const selectedRole = targetRole.trim() || 'Software Engineer';
+
       // Step 1: Upload Syllabus
       const formData = new FormData();
       formData.append('file', file);
@@ -33,12 +45,12 @@ export default function SyllabusUploader({ onAnalyzeSuccess, loading, setLoading
 
       // Step 2: Trigger Analysis with Role
       const analysisData = new FormData();
-      analysisData.append('query', targetRole);
+      analysisData.append('query', selectedRole);
       const result = await axios.post(`${API_BASE_URL}/analyze`, analysisData);
       
       onAnalyzeSuccess(result.data);
     } catch (err) {
-      setError(err.response?.data?.detail || err.message || 'An error occurred during analysis.');
+      setError(formatApiError(err));
       onAnalyzeSuccess(null);
     } finally {
       setLoading(false);
@@ -64,7 +76,7 @@ export default function SyllabusUploader({ onAnalyzeSuccess, loading, setLoading
                   value={targetRole}
                   onChange={(e) => setTargetRole(e.target.value)}
                   className="bg-slate-900 border border-slate-700 text-white rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full pl-10 p-3 outline-none transition-colors"
-                  placeholder="e.g. Machine Learning Engineer"
+                  placeholder="Software Engineer"
                 />
               </div>
             </div>
